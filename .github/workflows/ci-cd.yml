@@ -137,40 +137,36 @@ jobs:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
 
-      # Construye la imagen para el entorno de desarrollo.
-      - name: Construir imagen para desarrollo
+           # Levanta el servicio utilizando Docker Compose.
+      - name: Desplegar servicio con Docker Compose
         run: |
-          docker build -t agendaturnos:desarrollo .
+          docker compose up -d --build
 
-      # Levanta el servicio en el entorno simulado.
-      - name: Desplegar servicio AgendaTurnos
+      # Comprueba que el contenedor esté activo.
+      - name: Comprobar estado del servicio
         run: |
-          docker run -d \
-            --name agendaturnos-deploy \
-            -p 8080:80 \
-            agendaturnos:desarrollo
+          docker compose ps
+          test -n "$(docker compose ps --status running --quiet)"
 
-      # Verifica que el servicio desplegado responda.
+      # Verifica el acceso a la aplicación y su ruta de verificación.
       - name: Verificar despliegue
         run: |
           set -e
 
           for attempt in {1..10}; do
-            if curl -fsS http://localhost:8080/verificacion.html \
-              -o /tmp/verificacion.html; then
+            if curl -fsS http://localhost:8080/verificacion.html -o /tmp/verificacion.html; then
               break
             fi
             sleep 2
           done
 
           curl -fsS http://localhost:8080/ -o /dev/null
-
           grep -qi "AgendaTurnos" /tmp/verificacion.html
 
           echo "Despliegue simulado verificado correctamente."
 
-      # Limpia los recursos al terminar la ejecución.
+      # Finaliza y elimina los contenedores.
       - name: Limpiar entorno de desarrollo simulado
         if: always()
         run: |
-          docker rm -f agendaturnos-deploy || true
+          docker compose down --remove-orphans
