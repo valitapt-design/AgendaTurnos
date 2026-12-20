@@ -1,0 +1,176 @@
+
+# ==========================================================
+# PROYECTO: AgendaTurnos
+# PIPELINE CI/CD - GitHub Actions
+# Objetivo: construir, probar y desplegar de forma simulada
+# una aplicación web estática servida mediante Nginx.
+# ==========================================================
+
+name: CI-CD AgendaTurnos
+
+# 1. DISPARADORES DEL PIPELINE
+# Se ejecuta cuando hay cambios enviados al repositorio
+# o cuando se crea/actualiza un Pull Request.
+on:
+  push:
+  pull_request:
+
+# Permisos mínimos necesarios para consultar el repositorio.
+permissions:
+  contents: read
+
+jobs:
+
+  # ========================================================
+  # JOB 1: BUILD
+  # Construye la imagen Docker de AgendaTurnos.
+  # ========================================================
+  build:
+    name: Build - Construcción Docker
+    runs-on: ubuntu-latest
+
+    steps:
+      # Descarga el código del repositorio.
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      # Comprueba que existan los archivos principales.
+      - name: Validar estructura del proyecto
+        run: |
+          test -f Dockerfile
+          test -f src/index.html
+          test -f src/styles.css
+          test -f src/verificacion.html
+
+          echo "Estructura del proyecto validada."
+
+      # Construye la imagen Docker utilizando Nginx.
+      - name: Construir imagen Docker
+        run: |
+          docker build -t agendaturnos:${{ github.sha }} .
+
+          echo "Imagen Docker construida correctamente."
+
+  # ========================================================
+  # JOB 2: TEST
+  # Comprueba el contenido y funcionamiento del servicio.
+  # Solo comienza si BUILD finaliza correctamente.
+  # ========================================================
+  test:
+    name: Test - Pruebas de validación
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      # Comprueba que el contenido mínimo esté presente.
+      - name: Validar contenido de AgendaTurnos
+        run: |
+          grep -qi "especialidades" src/index.html
+          grep -qi "horarios" src/index.html
+          grep -qi "solicitud" src/index.html
+
+          echo "Contenido principal validado."
+
+      # Comprueba que exista la página de verificación.
+      - name: Validar archivo de verificación
+        run: |
+          test -s src/verificacion.html
+
+          echo "Archivo verificacion.html encontrado."
+
+      # Construye y ejecuta el contenedor para realizar pruebas.
+      - name: Ejecutar pruebas del servicio Nginx
+        run: |
+          set -e
+
+          docker build -t agendaturnos:test .
+
+          docker run -d \
+            --name agendaturnos-test \
+            -p 8080:80 \
+            agendaturnos:test
+
+          # Espera a que Nginx esté disponible.
+          for attempt in {1..10}; do
+            if curl -fsS http://localhost:8080/ > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          # Comprueba que la página principal responda.
+          curl -fsS http://localhost:8080/ -o /tmp/index.html
+
+          # Comprueba que la ruta de verificación responda.
+          curl -fsS http://localhost:8080/verificacion.html \
+            -o /tmp/verificacion.html
+
+          # Comprueba el contenido de la ruta de verificación.
+          grep -qi "AgendaTurnos" /tmp/verificacion.html
+
+          echo "Pruebas del servicio aprobadas."
+
+      # Elimina el contenedor de pruebas.
+      - name: Limpiar entorno de pruebas
+        if: always()
+        run: |
+          docker rm -f agendaturnos-test || true
+
+  # ========================================================
+  # JOB 3: DEPLOY
+  # Despliegue simulado en el entorno de desarrollo.
+  # Solo se ejecuta después de BUILD y TEST aprobados.
+  # ========================================================
+  deploy:
+    name: Deploy - Despliegue simulado
+    runs-on: ubuntu-latest
+
+    needs: [build, test]
+
+    # Solo despliega cuando hay un push a la rama main.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      # Construye la imagen para el entorno de desarrollo.
+      - name: Construir imagen para desarrollo
+        run: |
+          docker build -t agendaturnos:desarrollo .
+
+      # Levanta el servicio en el entorno simulado.
+      - name: Desplegar servicio AgendaTurnos
+        run: |
+          docker run -d \
+            --name agendaturnos-deploy \
+            -p 8080:80 \
+            agendaturnos:desarrollo
+
+      # Verifica que el servicio desplegado responda.
+      - name: Verificar despliegue
+        run: |
+          set -e
+
+          for attempt in {1..10}; do
+            if curl -fsS http://localhost:8080/verificacion.html \
+              -o /tmp/verificacion.html; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://localhost:8080/ -o /dev/null
+
+          grep -qi "AgendaTurnos" /tmp/verificacion.html
+
+          echo "Despliegue simulado verificado correctamente."
+
+      # Limpia los recursos al terminar la ejecución.
+      - name: Limpiar entorno de desarrollo simulado
+        if: always()
+        run: |
+          docker rm -f agendaturnos-deploy || true

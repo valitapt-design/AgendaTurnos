@@ -1,0 +1,8 @@
+
+services:
+  agendaturnos:
+    build: .
+    container_name: agendaturnos
+    ports:
+      - "8080:80"
+    restart: unless-stopped
