@@ -36,3 +36,5 @@ http://localhost:8080/verificacion.html
 Detener el servicio:
 
 docker compose down
+
+Rama de pruebas: prueba-pull-request.
